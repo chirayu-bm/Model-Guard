@@ -1,0 +1,182 @@
+{% extends "base.html" %}
+{% block title %}Extraction Evaluation — Model Guard{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h2>🧬 Model Extraction Evaluation</h2>
+    <p class="page-description">Controlled evaluation of behavioral detection against model extraction attacks on a traditional ML classifier</p>
+</div>
+
+<!-- Status Bar -->
+<div id="eval-status-bar" class="eval-status-bar">
+    <div class="eval-status-indicator">
+        <span id="eval-status-icon" class="eval-status-dot success"></span>
+        <span id="eval-status-text">Displaying latest CLI results</span>
+    </div>
+    <div style="display: flex; gap: 10px; align-items: center;">
+        <span style="font-size: 13px; color: #94a3b8; font-family: monospace;">$ python evaluate_extraction.py</span>
+        <button id="btn-run-eval" class="btn btn-primary" onclick="loadLatestEvaluation()">
+            🔄 Reload CLI Data
+        </button>
+    </div>
+</div>
+
+<!-- Progress Bar -->
+<div id="eval-progress-container" class="eval-progress-container hidden">
+    <div class="eval-progress-label">
+        <span id="eval-step-text">Initializing...</span>
+        <span id="eval-step-counter">0 / 7</span>
+    </div>
+    <div class="eval-progress-track">
+        <div id="eval-progress-fill" class="eval-progress-fill" style="width: 0%"></div>
+    </div>
+</div>
+
+<!-- Results Grid -->
+<div id="eval-results" class="hidden">
+    <!-- Top Stats -->
+    <div class="stats-grid" style="margin-bottom: 24px;">
+        <div class="stat-card">
+            <div class="stat-icon">🎯</div>
+            <div id="stat-original-acc" class="stat-value">—</div>
+            <div class="stat-label">Original Accuracy</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon">🔓</div>
+            <div id="stat-clone-no" class="stat-value">—</div>
+            <div class="stat-label">Clone (No Protection)</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon">🛡️</div>
+            <div id="stat-clone-yes" class="stat-value">—</div>
+            <div class="stat-label">Clone (With Protection)</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon">📉</div>
+            <div id="stat-acc-drop" class="stat-value">—</div>
+            <div class="stat-label">Accuracy Drop</div>
+        </div>
+    </div>
+
+    <!-- Verdict Banner -->
+    <div id="verdict-banner" class="verdict-banner hidden">
+        <span id="verdict-symbol" class="verdict-symbol"></span>
+        <span id="verdict-text" class="verdict-text"></span>
+    </div>
+
+    <!-- Charts Row -->
+    <div class="charts-grid">
+        <!-- Accuracy Comparison -->
+        <div class="card">
+            <div class="card-header">
+                <h3>📊 Accuracy Comparison</h3>
+            </div>
+            <div class="chart-container">
+                <canvas id="accuracy-chart"></canvas>
+            </div>
+        </div>
+
+        <!-- Detection & Suppression -->
+        <div class="card">
+            <div class="card-header">
+                <h3>🔍 Detection & Suppression</h3>
+            </div>
+            <div class="chart-container">
+                <canvas id="detection-chart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- Risk Assessment + Details -->
+    <div class="charts-grid">
+        <!-- Extraction Risk Radar -->
+        <div class="card">
+            <div class="card-header">
+                <h3>⚠️ Extraction Risk Assessment</h3>
+            </div>
+            <div class="extraction-risk-grid">
+                <div class="extraction-risk-item">
+                    <div class="extraction-risk-label">Similarity Score</div>
+                    <div class="extraction-risk-bar-track">
+                        <div id="ext-bar-similarity" class="extraction-risk-bar-fill" style="width:0%"></div>
+                    </div>
+                    <span id="ext-val-similarity" class="mono-text">0</span>
+                </div>
+                <div class="extraction-risk-item">
+                    <div class="extraction-risk-label">Boundary Probing</div>
+                    <div class="extraction-risk-bar-track">
+                        <div id="ext-bar-boundary" class="extraction-risk-bar-fill" style="width:0%"></div>
+                    </div>
+                    <span id="ext-val-boundary" class="mono-text">0</span>
+                </div>
+                <div class="extraction-risk-item">
+                    <div class="extraction-risk-label">Confidence Harvesting</div>
+                    <div class="extraction-risk-bar-track">
+                        <div id="ext-bar-harvest" class="extraction-risk-bar-fill" style="width:0%"></div>
+                    </div>
+                    <span id="ext-val-harvest" class="mono-text">0</span>
+                </div>
+                <div class="extraction-risk-item">
+                    <div class="extraction-risk-label">Systematic Querying</div>
+                    <div class="extraction-risk-bar-track">
+                        <div id="ext-bar-systematic" class="extraction-risk-bar-fill" style="width:0%"></div>
+                    </div>
+                    <span id="ext-val-systematic" class="mono-text">0</span>
+                </div>
+                <div class="extraction-risk-item overall">
+                    <div class="extraction-risk-label">Overall Risk</div>
+                    <span id="ext-overall-risk" class="badge badge-safe">—</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Detailed Stats -->
+        <div class="card">
+            <div class="card-header">
+                <h3>📋 Detailed Results</h3>
+            </div>
+            <div class="eval-details">
+                <div class="eval-detail-row">
+                    <span>Total Queries</span>
+                    <span id="detail-total-queries" class="mono-text">—</span>
+                </div>
+                <div class="eval-detail-row">
+                    <span>Detected Queries</span>
+                    <span id="detail-detected" class="mono-text">—</span>
+                </div>
+                <div class="eval-detail-row">
+                    <span>Suppressed Queries</span>
+                    <span id="detail-suppressed" class="mono-text">—</span>
+                </div>
+                <div class="eval-detail-row">
+                    <span>Detection Rate</span>
+                    <span id="detail-detection-rate" class="mono-text">—</span>
+                </div>
+                <div class="eval-detail-row">
+                    <span>Suppression Rate</span>
+                    <span id="detail-suppression-rate" class="mono-text">—</span>
+                </div>
+                <div class="eval-detail-row highlight">
+                    <span>Accuracy Drop</span>
+                    <span id="detail-acc-drop" class="mono-text accent-text">—</span>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Console Log -->
+<div class="card" style="margin-top: 24px;">
+    <div class="card-header">
+        <h3>📟 Evaluation Log</h3>
+        <button class="btn btn-outline" onclick="clearEvalLog()">Clear</button>
+    </div>
+    <div id="eval-log" class="eval-log">
+        <div class="eval-log-entry info">Run the evaluation script in your terminal to see the exact step-by-step extraction process, then click 'Reload CLI Data' to sync charts.</div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/extraction.js"></script>
+{% endblock %}

@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}User Investigation — {{ user.user_id }} — Model Guard{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h2>User Investigation</h2>
+    <p class="page-description">Deep dive into user {{ user.user_id }}</p>
+</div>
+
+<!-- User Profile Card -->
+<div class="user-card">
+    <div class="user-avatar">{{ user.user_id[5:7]|upper }}</div>
+    <div class="user-info" style="flex: 1">
+        <h4>{{ user.user_id }}</h4>
+        <div class="user-meta">Registered {{ user.created_at | int }} • {{ user.total_requests }} requests • {{ user.total_blocked }} blocked</div>
+    </div>
+    <div style="text-align: right">
+        <span class="threat-badge {{ user_threat|lower }}">{{ user_emoji }} {{ user_threat }}</span>
+        <div style="margin-top: 8px; font-size: 0.8rem; color: var(--text-muted)">Risk: {{ user.current_risk|round|int }}</div>
+    </div>
+</div>
+
+<!-- Trust & Risk Cards -->
+<div class="stats-grid">
+    <div class="stat-card">
+        <div class="stat-icon">🛡️</div>
+        <div class="stat-value" style="color: {{ '#22c55e' if user.trust_score >= 70 else '#eab308' if user.trust_score >= 40 else '#ef4444' }}">{{ user.trust_score|round|int }}</div>
+        <div class="stat-label">Trust Score</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon">⚠️</div>
+        <div class="stat-value risk-score {{ user_threat|lower }}">{{ user.current_risk|round|int }}</div>
+        <div class="stat-label">Current Risk</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon">📨</div>
+        <div class="stat-value">{{ user.total_requests }}</div>
+        <div class="stat-label">Total Requests</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon">🛑</div>
+        <div class="stat-value" style="color: var(--threat-critical)">{{ user.total_blocked }}</div>
+        <div class="stat-label">Blocked</div>
+    </div>
+</div>
+
+<!-- Charts -->
+<div class="charts-grid">
+    <div class="card">
+        <div class="card-header"><h3>📉 Risk Score Evolution</h3></div>
+        <div class="chart-container"><canvas id="chart-risk-evolution"></canvas></div>
+    </div>
+    <div class="card">
+        <div class="card-header"><h3>🛡️ Trust Score Evolution</h3></div>
+        <div class="chart-container"><canvas id="chart-trust-evolution"></canvas></div>
+    </div>
+</div>
+
+<!-- Request History -->
+<div class="card" style="margin-bottom: 24px">
+    <div class="card-header"><h3>📋 Request History</h3></div>
+    <table class="data-table">
+        <thead>
+            <tr><th>Time</th><th>Prompt</th><th>Risk</th><th>Level</th><th>Category</th><th>Action</th></tr>
+        </thead>
+        <tbody id="user-requests-body">
+            <tr><td colspan="6" class="empty-state"><p>Loading...</p></td></tr>
+        </tbody>
+    </table>
+</div>
+
+<!-- Security Events -->
+<div class="card">
+    <div class="card-header"><h3>🚨 Security Events</h3></div>
+    <table class="data-table">
+        <thead>
+            <tr><th>Time</th><th>User</th><th>Event</th><th>Level</th><th>Category</th><th>Risk</th></tr>
+        </thead>
+        <tbody id="user-events-body">
+            <tr><td colspan="6" class="empty-state"><p>Loading...</p></td></tr>
+        </tbody>
+    </table>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>loadUserInvestigation('{{ user.user_id }}');</script>
+{% endblock %}

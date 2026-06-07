@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Timeline — Model Guard Dashboard{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h2>Attack Timeline</h2>
+    <p class="page-description">Chronological security event feed with severity and category details</p>
+</div>
+
+<div class="card">
+    <div class="card-header"><h3>⏱️ Security Event Timeline</h3></div>
+    <table class="data-table">
+        <thead>
+            <tr><th>Time</th><th>User</th><th>Event Type</th><th>Threat Level</th><th>Category</th><th>Risk Score</th></tr>
+        </thead>
+        <tbody id="timeline-events-body">
+            <tr><td colspan="6" class="empty-state"><p>Loading...</p></td></tr>
+        </tbody>
+    </table>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>loadTimeline();</script>
+{% endblock %}

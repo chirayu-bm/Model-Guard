@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Live Monitor — Model Guard Dashboard{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h2><span class="live-dot"></span> Live Monitor</h2>
+    <p class="page-description">Real-time security event stream — auto-refreshing every 3 seconds</p>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h3>🔴 Live Security Events</h3>
+        <span class="badge badge-critical" style="font-size: 0.7rem">LIVE</span>
+    </div>
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th>Time</th>
+                <th>User</th>
+                <th>Threat Level</th>
+                <th>Event Type</th>
+                <th>Category</th>
+                <th>Risk</th>
+                <th>Timestamp</th>
+            </tr>
+        </thead>
+        <tbody id="live-requests-body">
+            <tr>
+                <td colspan="7" class="empty-state">
+                    <div class="empty-icon">📡</div>
+                    <h4>Waiting for events...</h4>
+                    <p>Security events will stream here in real time.</p>
+                </td>
+            </tr>
+        </tbody>
+    </table>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>loadLiveMonitor();</script>
+{% endblock %}

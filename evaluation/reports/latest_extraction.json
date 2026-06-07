@@ -1,0 +1,22 @@
+{
+    "metrics": {
+        "original_accuracy": 0.9721973094170404,
+        "clone_accuracy_no_protection": 0.8565022421524664,
+        "clone_accuracy_with_protection": 0.7291479820627803,
+        "total_queries": 150,
+        "detected_queries": 128,
+        "suppressed_queries": 128,
+        "detection_rate": 5.555555555555555,
+        "suppression_rate": 85.33333333333334,
+        "accuracy_drop": 0.1273542600896861,
+        "verdict": "Vulnerable",
+        "verdict_symbol": "\u274c"
+    },
+    "risk_scores": {
+        "similarity_score": 95,
+        "boundary_probing_score": 0,
+        "confidence_harvesting_score": 0,
+        "systematic_querying_score": 0,
+        "overall_risk": "CRITICAL"
+    }
+}

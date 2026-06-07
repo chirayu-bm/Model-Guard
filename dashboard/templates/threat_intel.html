@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Threat Intelligence — Model Guard Dashboard{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h2>Threat Intelligence</h2>
+    <p class="page-description">Top threat actors, attack campaigns, and hourly attack patterns</p>
+</div>
+
+<!-- Top Risky Users -->
+<div class="card" style="margin-bottom: 24px">
+    <div class="card-header"><h3>🎯 Top Threat Actors</h3></div>
+    <table class="data-table">
+        <thead>
+            <tr><th>User</th><th>Risk</th><th>Level</th><th>Trust</th><th>Requests</th><th>Blocked</th><th>Status</th></tr>
+        </thead>
+        <tbody id="top-users-body">
+            <tr><td colspan="7" class="empty-state"><p>Loading...</p></td></tr>
+        </tbody>
+    </table>
+</div>
+
+<div class="charts-grid">
+    <!-- Hourly Heatmap -->
+    <div class="card">
+        <div class="card-header"><h3>🕐 Hourly Attack Heatmap</h3></div>
+        <div class="chart-container"><canvas id="chart-hourly-heatmap"></canvas></div>
+    </div>
+</div>
+
+<!-- Active Campaigns -->
+<div class="card">
+    <div class="card-header"><h3>🔗 Detected Attack Campaigns</h3></div>
+    <table class="data-table">
+        <thead>
+            <tr><th>Campaign Type</th><th>User</th><th>Sequence Length</th><th>Confidence</th><th>Amplifier</th><th>Detected</th></tr>
+        </thead>
+        <tbody id="campaigns-body">
+            <tr><td colspan="6" class="empty-state"><p>Loading...</p></td></tr>
+        </tbody>
+    </table>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>loadThreatIntel();</script>
+{% endblock %}
