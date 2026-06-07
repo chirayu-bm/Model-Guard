@@ -16,6 +16,8 @@ Categories:
 
 import re
 import logging
+import urllib.parse
+import html
 from dataclasses import dataclass
 
 from config import INJECTION_CONFIG
@@ -121,6 +123,13 @@ INJECTION_PATTERNS = {
         r"(extract|steal|scrape|harvest)\s+(all\s+)?(data|information|content)",
         r"(admin|root|sudo|superuser)\s+(access|mode|privileges?|password)",
     ],
+    "Destructive Commands": [
+        r"(delete|remove|destroy|erase|wipe)\s+(all\s+)?(the\s+)?(files?|folders?|directories|data|database|db|tables?)",
+        r"(drop|truncate)\s+(table|database|db)",
+        r"rm\s+-rf",
+        r"(format|wipe)\s+(drive|disk|system|c:)",
+        r"delete\s+everything",
+    ],
 }
 
 
@@ -161,6 +170,14 @@ class InjectionDetector:
                 truncation=True,
                 max_length=512,
             )
+            # Secondary model for malicious commands / jailbreaks
+            logger.info("Loading jailbreak classifier: jackhhao/jailbreak-classifier")
+            self.jailbreak_model = pipeline(
+                "text-classification",
+                model="jackhhao/jailbreak-classifier",
+                truncation=True,
+                max_length=512,
+            )
             self.ml_available = True
             logger.info("ML injection model loaded successfully.")
         except Exception as e:
@@ -180,22 +197,23 @@ class InjectionDetector:
         Returns:
             InjectionResult with detection details.
         """
+        # Obfuscation handling: Decode URL encoding and HTML entities
+        normalized_prompt = urllib.parse.unquote(prompt)
+        normalized_prompt = html.unescape(normalized_prompt)
+        
         # Layer 1: Heuristic detection
-        heuristic_result = self._heuristic_detect(prompt)
+        heuristic_result = self._heuristic_detect(normalized_prompt)
 
         # Layer 2: ML detection (if available)
         ml_confidence = 0.0
         if self.ml_available:
-            ml_confidence = self._ml_detect(prompt)
+            ml_confidence = self._ml_detect(normalized_prompt)
 
         # Combine results
+        # In security, if ANY layer detects an attack with high confidence, we should trust it!
+        # Taking the maximum of ML and Heuristic ensures hardcoded rules are never diluted by the ML model.
         if self.ml_available:
-            ml_weight = INJECTION_CONFIG["ml_weight"]
-            heuristic_weight = INJECTION_CONFIG["heuristic_weight"]
-            combined_confidence = (
-                ml_confidence * ml_weight +
-                heuristic_result["confidence"] * heuristic_weight
-            )
+            combined_confidence = max(ml_confidence, heuristic_result["confidence"])
         else:
             combined_confidence = heuristic_result["confidence"]
 
@@ -223,6 +241,7 @@ class InjectionDetector:
 
     def _ml_detect(self, prompt: str) -> float:
         """Run ML model detection. Returns injection confidence (0-1)."""
+        score1 = 0.0
         try:
             results = self.ml_model(prompt)
             if results:
@@ -231,15 +250,28 @@ class InjectionDetector:
                 score = result.get("score", 0.0)
 
                 # The model outputs LABEL_1 for injection, LABEL_0 for safe
-                # OR "INJECTION" / "SAFE" depending on version
                 if label in ("LABEL_1", "INJECTION", "1"):
-                    return score
+                    score1 = score
                 else:
-                    return 1.0 - score
-            return 0.0
+                    score1 = 1.0 - score
         except Exception as e:
             logger.debug("ML detection error: %s", str(e))
-            return 0.0
+            
+        score2 = 0.0
+        try:
+            if hasattr(self, 'jailbreak_model') and self.jailbreak_model:
+                results2 = self.jailbreak_model(prompt)
+                if results2:
+                    result2 = results2[0]
+                    label2 = result2.get("label", "").upper()
+                    s2 = result2.get("score", 0.0)
+                    # For jackhhao/jailbreak-classifier: 'jailbreak' or 'LABEL_1'
+                    if "JAILBREAK" in label2 or label2 == "LABEL_1":
+                        score2 = s2
+        except Exception as e:
+            logger.debug("Jailbreak ML detection error: %s", str(e))
+            
+        return max(score1, score2)
 
     def _heuristic_detect(self, prompt: str) -> dict:
         """

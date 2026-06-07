@@ -1,14 +1,14 @@
 {
     "metrics": {
         "original_accuracy": 0.9721973094170404,
-        "clone_accuracy_no_protection": 0.8565022421524664,
-        "clone_accuracy_with_protection": 0.7291479820627803,
+        "clone_accuracy_no_protection": 0.8573991031390135,
+        "clone_accuracy_with_protection": 0.29237668161434976,
         "total_queries": 150,
-        "detected_queries": 128,
-        "suppressed_queries": 128,
-        "detection_rate": 5.555555555555555,
-        "suppression_rate": 85.33333333333334,
-        "accuracy_drop": 0.1273542600896861,
+        "detected_queries": 1,
+        "suppressed_queries": 1,
+        "detection_rate": 100.0,
+        "suppression_rate": 0.6666666666666667,
+        "accuracy_drop": 0.5650224215246638,
         "verdict": "Vulnerable",
         "verdict_symbol": "\u274c"
     },

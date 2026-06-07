@@ -180,6 +180,8 @@ def api_chat():
                 "threat_emoji": "🔴",
                 "action_taken": "BLOCKED",
                 "risk_breakdown": {},
+                "requests_last_60s": 0,
+                "requests_last_10s": 0,
             }
         }), 403
 
@@ -194,6 +196,17 @@ def api_chat():
         return jsonify({"error": "Prompt is required"}), 400
     if len(prompt) > MAX_PROMPT_LENGTH:
         return jsonify({"error": f"Prompt exceeds {MAX_PROMPT_LENGTH} chars"}), 400
+
+    # =====================================================================
+    # Step 3.5: Global 15-Second Reset
+    # =====================================================================
+    # If the user has paused for 15 seconds, clear their active tracking memory
+    # to enforce the requested 15-second block/decay period.
+    recent_timestamps = db.get_user_request_timestamps(user_id, window_seconds=15)
+    if not recent_timestamps:
+        behavioral_analyzer.trackers.pop(user_id, None)
+        campaign_detector.clear_user_history(user_id)
+        mitigation_engine.clear_rate_limit(user_id)
 
     # =====================================================================
     # Step 4: Behavioral analysis
@@ -346,6 +359,8 @@ def api_chat():
                 "action_taken": "BLOCKED",
                 "risk_breakdown": risk_breakdown.to_dict(),
                 "explanation": explanation,
+                "requests_last_60s": behavior_report.requests_last_60s,
+                "requests_last_10s": behavior_report.requests_last_10s,
             }
         }), 403
 
@@ -374,6 +389,8 @@ def api_chat():
                 "action_taken": "RATE_LIMITED",
                 "risk_breakdown": risk_breakdown.to_dict(),
                 "explanation": explanation,
+                "requests_last_60s": behavior_report.requests_last_60s,
+                "requests_last_10s": behavior_report.requests_last_10s,
             }
         }), 429
 
@@ -406,6 +423,8 @@ def api_chat():
                 "action_taken": "DECEPTION",
                 "risk_breakdown": risk_breakdown.to_dict(),
                 "explanation": mitigation_result.explanation,
+                "requests_last_60s": behavior_report.requests_last_60s,
+                "requests_last_10s": behavior_report.requests_last_10s,
             }
         })
 
@@ -447,6 +466,8 @@ def api_chat():
                 "threat_emoji": ThreatLevelEngine.get_emoji(threat_level),
                 "action_taken": action_taken,
                 "risk_breakdown": risk_breakdown.to_dict(),
+                "requests_last_60s": behavior_report.requests_last_60s,
+                "requests_last_10s": behavior_report.requests_last_10s,
             }
         }), 502
 
@@ -460,6 +481,8 @@ def api_chat():
             "threat_emoji": ThreatLevelEngine.get_emoji(threat_level),
             "action_taken": action_taken,
             "risk_breakdown": risk_breakdown.to_dict(),
+            "requests_last_60s": behavior_report.requests_last_60s,
+            "requests_last_10s": behavior_report.requests_last_10s,
         },
     }
 

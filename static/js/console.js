@@ -128,8 +128,8 @@ function updateSessionSnapshot(sec) {
     
     // Fallback info if the specific fields aren't explicitly provided
     const bd = sec.risk_breakdown || {};
-    document.getElementById('ss-req-60s').textContent = sec.explanation?.requests_last_60s || 1;
-    document.getElementById('ss-req-10s').textContent = sec.explanation?.requests_last_10s || 1;
+    document.getElementById('ss-req-60s').textContent = sec.requests_last_60s || 1;
+    document.getElementById('ss-req-10s').textContent = sec.requests_last_10s || 1;
     document.getElementById('ss-similarity').textContent = ((bd.similarity || 0) / 100).toFixed(4);
     document.getElementById('ss-boundary').textContent = bd.boundary || 0;
 
@@ -138,8 +138,8 @@ function updateSessionSnapshot(sec) {
         risk_score: score.toFixed(2),
         risk_level: sec.threat_level || 'LOW',
         query_count: session.queries,
-        requests_last_60s: sec.explanation?.requests_last_60s || 1,
-        requests_last_10s: sec.explanation?.requests_last_10s || 1,
+        requests_last_60s: sec.requests_last_60s || 1,
+        requests_last_10s: sec.requests_last_10s || 1,
         sub_scores: {
             boundary: (bd.boundary || 0) / 100,
             diversity_risk: 0,

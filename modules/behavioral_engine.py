@@ -151,25 +151,18 @@ class BehavioralAnalyzer:
     def _compute_frequency_score(self, tracker: UserBehaviorTracker) -> float:
         """
         Compute query frequency score (0-100).
-        Based on requests per minute compared to baseline.
+        Spikes aggressively only after 20 queries in a 15-second window.
         """
-        window = BEHAVIORAL_CONFIG["frequency_window_seconds"]
-        baseline = BEHAVIORAL_CONFIG["frequency_baseline_rpm"]
-
+        window = 15  # 15 second block/decay period
         timestamps = tracker.get_timestamps_in_window(window)
-        if len(timestamps) < 2:
+        count = len(timestamps)
+
+        if count <= 20:
             return 0.0
-
-        # Compute requests per minute, but enforce a minimum 60-second time span
-        # This prevents 2 quick clicks from instantly calculating an RPM of 120+
-        time_span = max(timestamps) - min(timestamps)
-        time_span = max(60.0, time_span)
-        rpm = len(timestamps) / (time_span / 60.0)
-
-        # Score: how many times above baseline
-        ratio = rpm / baseline
-        score = min(100, (ratio - 1) * 25)  # 5x baseline = 100
-        return max(0, score)
+        else:
+            # Aggressive increase after 20 queries
+            score = 50 + (count - 20) * 20
+            return min(100.0, score)
 
     def _compute_similarity_score(self, tracker: UserBehaviorTracker) -> float:
         """
