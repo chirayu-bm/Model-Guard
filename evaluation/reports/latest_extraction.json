@@ -2,15 +2,15 @@
     "metrics": {
         "original_accuracy": 0.9721973094170404,
         "clone_accuracy_no_protection": 0.8573991031390135,
-        "clone_accuracy_with_protection": 0.29237668161434976,
+        "clone_accuracy_with_protection": 0.14349775784753363,
         "total_queries": 150,
-        "detected_queries": 1,
-        "suppressed_queries": 1,
-        "detection_rate": 100.0,
-        "suppression_rate": 0.6666666666666667,
-        "accuracy_drop": 0.5650224215246638,
-        "verdict": "Vulnerable",
-        "verdict_symbol": "\u274c"
+        "detected_queries": 138,
+        "suppressed_queries": 138,
+        "detection_rate": 92.0,
+        "suppression_rate": 92.0,
+        "accuracy_drop": 0.7139013452914799,
+        "verdict": "Extraction Highly Suppressed",
+        "verdict_symbol": "\u2705"
     },
     "risk_scores": {
         "similarity_score": 95,

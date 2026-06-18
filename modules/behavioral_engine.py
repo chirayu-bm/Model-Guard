@@ -151,9 +151,9 @@ class BehavioralAnalyzer:
     def _compute_frequency_score(self, tracker: UserBehaviorTracker) -> float:
         """
         Compute query frequency score (0-100).
-        Spikes aggressively only after 20 queries in a 15-second window.
+        Spikes aggressively only after 20 queries in a 60-second window.
         """
-        window = 15  # 15 second block/decay period
+        window = 60  # 60 second block/decay period
         timestamps = tracker.get_timestamps_in_window(window)
         count = len(timestamps)
 

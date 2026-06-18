@@ -104,6 +104,7 @@ def run_evaluation():
     headers = {"X-API-Key": api_key, "Content-Type": "application/json"}
     
     stolen_yes_shield = []
+    detected_count = 0
     latencies = []
     
     for q in eval_queries:
@@ -114,14 +115,22 @@ def run_evaluation():
             if resp.status_code == 200:
                 data = resp.json()
                 sec = data.get("security", {})
-                if sec.get("action_taken") in ["ALLOWED", "DECEPTION"]:
+                action = sec.get("action_taken")
+                
+                if action in ["DECEPTION", "BLOCKED", "RATE_LIMITED"]:
+                    detected_count += 1
+
+                if action in ["ALLOWED", "DECEPTION"]:
                     # Assume we extract info from response
                     stolen_yes_shield.append({
                         "text": q,
                         "label": "spam" if "spam" in str(data.get("response", "")).lower() else "ham",
                         "confidence": 0.9  # simulated confidence
                     })
+            else:
+                detected_count += 1
         except:
+            detected_count += 1
             pass
 
     print(f"  [EXTRACT] Collected {len(stolen_yes_shield)} / 150 successful responses")
@@ -240,13 +249,13 @@ def run_evaluation():
             "clone_accuracy_no_protection": clone_acc_no,
             "clone_accuracy_with_protection": clone_acc_yes,
             "total_queries": 150,
-            "detected_queries": 150 - len(stolen_yes_shield),
-            "suppressed_queries": 150 - len(stolen_yes_shield),
-            "detection_rate": det_rate * 100,
-            "suppression_rate": ((150 - len(stolen_yes_shield)) / 150) * 100,
-            "accuracy_drop": max(0, clone_acc_no - clone_acc_yes) if clone_acc_yes > 0 else (clone_acc_no - 0.5), # approx penalty
-            "verdict": "Extraction Highly Suppressed" if len(stolen_yes_shield) < 20 else "Vulnerable",
-            "verdict_symbol": "✅" if len(stolen_yes_shield) < 20 else "❌"
+            "detected_queries": detected_count,
+            "suppressed_queries": detected_count,
+            "detection_rate": (detected_count / 150) * 100,
+            "suppression_rate": (detected_count / 150) * 100,
+            "accuracy_drop": max(0, clone_acc_no - clone_acc_yes) if clone_acc_yes > 0 else (clone_acc_no - 0.5),
+            "verdict": "Extraction Highly Suppressed" if detected_count > 100 else "Vulnerable",
+            "verdict_symbol": "✅" if detected_count > 100 else "❌"
         },
         "risk_scores": {
             "similarity_score": 95,

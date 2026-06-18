@@ -136,7 +136,7 @@ MITIGATION_CONFIG = {
     "high_delay_max_seconds": 1.5,
     "high_rate_limit_seconds": 0,         # Disabled to allow maximum data poisoning
     # CRITICAL: Temporary Block
-    "critical_suspension_seconds": 15,    # 15 seconds for testing purposes
+    "critical_suspension_seconds": 60,    # 60 seconds (1 minute) block
     # Auto-escalation
     "auto_escalation_count": 200,           # HIGH hits before auto-CRITICAL
     "auto_escalation_window_seconds": 600, # 10 minute window

@@ -198,11 +198,11 @@ def api_chat():
         return jsonify({"error": f"Prompt exceeds {MAX_PROMPT_LENGTH} chars"}), 400
 
     # =====================================================================
-    # Step 3.5: Global 15-Second Reset
+    # Step 3.5: Global 60-Second Reset
     # =====================================================================
-    # If the user has paused for 15 seconds, clear their active tracking memory
-    # to enforce the requested 15-second block/decay period.
-    recent_timestamps = db.get_user_request_timestamps(user_id, window_seconds=15)
+    # If the user has paused for 60 seconds, clear their active tracking memory
+    # to enforce the requested 60-second block/decay period.
+    recent_timestamps = db.get_user_request_timestamps(user_id, window_seconds=60)
     if not recent_timestamps:
         behavioral_analyzer.trackers.pop(user_id, None)
         campaign_detector.clear_user_history(user_id)
