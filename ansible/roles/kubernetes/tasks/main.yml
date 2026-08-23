@@ -1,0 +1,49 @@
+---
+- name: Check if k3s is already installed
+  ansible.builtin.stat:
+    path: /usr/local/bin/k3s
+  register: k3s_binary
+
+- name: Download k3s installation script
+  ansible.builtin.get_url:
+    url: "{{ k3s_install_script_url }}"
+    dest: /tmp/install_k3s.sh
+    mode: '0755'
+  when: not k3s_binary.stat.exists
+
+- name: Install k3s
+  ansible.builtin.command: /tmp/install_k3s.sh
+  environment:
+    INSTALL_K3S_VERSION: "{{ k3s_version }}"
+    INSTALL_K3S_EXEC: "server --write-kubeconfig-mode 644"
+  when: not k3s_binary.stat.exists
+  register: k3s_install
+  changed_when: k3s_install.rc == 0
+
+- name: Ensure k3s service is started and enabled
+  ansible.builtin.systemd:
+    name: k3s
+    state: started
+    enabled: yes
+
+- name: Create symlink for kubectl (k3s provides kubectl)
+  ansible.builtin.file:
+    src: /usr/local/bin/k3s
+    dest: /usr/local/bin/kubectl
+    state: link
+    force: yes
+
+- name: Wait for Kubernetes API to become ready
+  ansible.builtin.command: kubectl get nodes
+  register: k8s_nodes_check
+  retries: 12
+  delay: 10
+  until: k8s_nodes_check.rc == 0
+  changed_when: false
+
+- name: Assert kubectl is available and cluster is running
+  ansible.builtin.assert:
+    that:
+      - k8s_nodes_check.rc == 0
+    fail_msg: "Kubernetes cluster is not ready."
+    success_msg: "Kubernetes (k3s) is running and kubectl is configured."

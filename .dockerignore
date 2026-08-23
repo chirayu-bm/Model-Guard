@@ -1,0 +1,54 @@
+# Version Control
+.git
+.gitignore
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+
+# Virtual environments
+.env
+.venv
+env/
+venv/
+ENV/
+
+# IDE and editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Test artifacts
+.pytest_cache/
+.coverage
+htmlcov/
+test_*.db
+
+# SQLite databases (runtime data, not baked into image)
+*.db
+*.sqlite3
+
+# Generated reports (runtime artifacts)
+reports/
+
+# Evaluation data (large CSV, not needed in container)
+evaluation/data/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Docker files (no need to copy into the image)
+Dockerfile
+docker-compose.yml
+.dockerignore
+
+# Documentation
+*.md
+!README.md
+
+# Antigravity / Gemini workspace
+.gemini/

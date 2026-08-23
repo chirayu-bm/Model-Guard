@@ -1,0 +1,42 @@
+# =============================================================================
+# Model Guard — Docker Compose (Local Development)
+# =============================================================================
+# Start:  docker compose up --build
+# Stop:   docker compose down
+# Logs:   docker compose logs -f model-guard
+# =============================================================================
+
+services:
+  model-guard:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: model-guard
+    ports:
+      - "5000:5000"
+    environment:
+      - APP_ENV=development
+      - FLASK_DEBUG=false
+      - LOG_LEVEL=INFO
+      - LOG_FORMAT=text
+      - SECRET_KEY=dev-compose-secret-not-for-production
+      - DATABASE_PATH=/app/data/model_guard.db
+      - TARGET_MODEL_TYPE=spam_classifier
+    volumes:
+      # Persist SQLite database across container restarts
+      - mg-data:/app/data
+      # Persist generated reports
+      - mg-reports:/app/reports
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      retries: 3
+
+volumes:
+  mg-data:
+    driver: local
+  mg-reports:
+    driver: local

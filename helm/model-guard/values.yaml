@@ -1,0 +1,54 @@
+replicaCount: 2
+
+image:
+  repository: model-guard
+  pullPolicy: Never
+  # Overrides the image tag whose default is the chart appVersion.
+  tag: "latest"
+
+service:
+  type: NodePort
+  port: 8080
+  nodePort: 30080
+  # We use sessionAffinity: ClientIP because Model Guard's MitigationEngine
+  # uses in-memory dictionaries for rate-limiting, and ThreatDatabase uses a local SQLite file.
+  # Without sticky sessions, state becomes fragmented across multiple replicas.
+  sessionAffinity: ClientIP
+  sessionAffinityConfig:
+    clientIP:
+      timeoutSeconds: 10800
+
+env:
+  APP_ENV: "production"
+  LOG_LEVEL: "INFO"
+  FLASK_PORT: "8080"
+  GUNICORN_BIND: "0.0.0.0:8080"
+  DATABASE_PATH: "/app/data/model_guard.db"
+
+secrets:
+  # Provide a base64 encoded secret key for production, or a placeholder for development.
+  # e.g. echo -n 'my-secret' | base64
+  # DO NOT commit real secrets to version control.
+  SECRET_KEY: "Y2hhbmdlbWU=" # default: 'changeme'
+
+probes:
+  liveness:
+    path: /health
+    initialDelaySeconds: 30
+    periodSeconds: 15
+    timeoutSeconds: 5
+    failureThreshold: 3
+  readiness:
+    path: /ready
+    initialDelaySeconds: 10
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    cpu: 1000m
+    memory: 1.5Gi

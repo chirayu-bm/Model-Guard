@@ -3,14 +3,39 @@ Model Guard — Global Configuration
 
 A Behavioral AI Security Middleware for Protecting Large Language Model APIs
 Through Dynamic Risk Assessment and Adaptive Threat Mitigation
+
+All environment-specific values are read from environment variables with
+sensible defaults.  Non-environment-specific constants (risk weights,
+thresholds, behavioral parameters) remain as plain Python dicts.
 """
 
 import os
+import secrets
+from pathlib import Path
+
+# =============================================================================
+# Project Paths
+# =============================================================================
+PROJECT_ROOT = Path(__file__).resolve().parent
+
+# =============================================================================
+# Application Version (read from VERSION file)
+# =============================================================================
+_version_file = PROJECT_ROOT / "VERSION"
+if _version_file.exists():
+    APP_VERSION = _version_file.read_text().strip()
+else:
+    APP_VERSION = "0.1.0"
+
+# =============================================================================
+# Application Environment
+# =============================================================================
+APP_ENV = os.environ.get("APP_ENV", "development")  # development | testing | production
 
 # =============================================================================
 # Target Model Configuration (Plugin Architecture)
 # =============================================================================
-TARGET_MODEL_TYPE = os.environ.get("TARGET_MODEL_TYPE", "spam_classifier") # "ollama" or "spam_classifier"
+TARGET_MODEL_TYPE = os.environ.get("TARGET_MODEL_TYPE", "spam_classifier")  # "ollama" or "spam_classifier"
 
 # =============================================================================
 # Ollama LLM Configuration
@@ -26,15 +51,33 @@ OLLAMA_SYSTEM_PROMPT = (
 # =============================================================================
 # Flask Configuration
 # =============================================================================
-FLASK_HOST = "0.0.0.0"
-FLASK_PORT = 5000
-FLASK_DEBUG = os.environ.get("FLASK_DEBUG", "True").lower() == "true"
-SECRET_KEY = os.environ.get("SECRET_KEY", "model-guard-secret-key-change-in-production")
+FLASK_HOST = os.environ.get("FLASK_HOST", "0.0.0.0")
+FLASK_PORT = int(os.environ.get("FLASK_PORT", "5000"))
+FLASK_DEBUG = os.environ.get("FLASK_DEBUG", "true" if APP_ENV == "development" else "false").lower() == "true"
+
+# Secret key: required in production, auto-generated for development
+_secret_from_env = os.environ.get("SECRET_KEY")
+if APP_ENV == "production" and not _secret_from_env:
+    raise RuntimeError(
+        "SECRET_KEY environment variable is required in production. "
+        "Generate one with: python -c \"import secrets; print(secrets.token_hex(32))\""
+    )
+SECRET_KEY = _secret_from_env or f"dev-{secrets.token_hex(16)}"
+
+# =============================================================================
+# Logging Configuration
+# =============================================================================
+LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO").upper()
+LOG_FORMAT = os.environ.get("LOG_FORMAT", "json" if APP_ENV == "production" else "text").lower()
 
 # =============================================================================
 # Database Configuration
 # =============================================================================
-DATABASE_PATH = os.path.join(os.path.dirname(__file__), "model_guard.db")
+_db_path_env = os.environ.get("DATABASE_PATH")
+if _db_path_env:
+    DATABASE_PATH = str(Path(_db_path_env).resolve())
+else:
+    DATABASE_PATH = str(PROJECT_ROOT / "model_guard.db")
 
 # =============================================================================
 # Risk Engine Weights (must sum to 1.0)
@@ -145,7 +188,7 @@ MITIGATION_CONFIG = {
 # =============================================================================
 # Report Configuration
 # =============================================================================
-REPORTS_DIR = os.path.join(os.path.dirname(__file__), "reports")
+REPORTS_DIR = os.path.join(str(PROJECT_ROOT), "reports")
 
 # =============================================================================
 # API Configuration

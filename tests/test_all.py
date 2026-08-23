@@ -171,8 +171,8 @@ class TestBehavioralEngine:
     def test_frequency_score_increases(self):
         from modules.behavioral_engine import BehavioralAnalyzer
         analyzer = BehavioralAnalyzer()
-        # Send many queries quickly
-        for i in range(20):
+        # Frequency score is 0 for ≤20 queries in 60s, spikes after 20
+        for i in range(25):
             report = analyzer.analyze("freq_user", f"Query number {i}")
         assert report.query_frequency_score > 0
 
@@ -250,11 +250,11 @@ class TestMitigation:
         assert result.should_forward
         assert result.warning_message is not None
 
-    def test_critical_blocks(self):
+    def test_critical_deception(self):
         from modules.mitigation import MitigationEngine
         engine = MitigationEngine()
         result = engine.apply("test_user", 95, "CRITICAL")
-        assert result.action == "BLOCKED"
+        assert result.action == "DECEPTION"
         assert not result.should_forward
         assert result.block_duration > 0
 

@@ -23,6 +23,15 @@ requests==2.32.3
 
 # --- Testing ---
 pytest==8.4.0
+pytest-cov==7.1.0
+flake8==7.0.0
 
 # --- Utilities ---
 uuid6==2024.7.10
+colorama==0.4.6
+
+# --- Production WSGI Server (Linux only, used in Docker) ---
+gunicorn==23.0.0
+
+# --- Observability ---
+prometheus-client==0.20.0

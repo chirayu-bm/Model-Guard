@@ -1,0 +1,26 @@
+---
+- name: Bootstrap Kubernetes Deployment Environment
+  hosts: k8s_nodes
+  become: yes # Run tasks with sudo
+  gather_facts: yes
+
+  pre_tasks:
+    - name: Update apt cache
+      ansible.builtin.apt:
+        update_cache: yes
+        cache_valid_time: 3600
+
+    - name: Install required system packages
+      ansible.builtin.apt:
+        name:
+          - apt-transport-https
+          - ca-certificates
+          - curl
+          - software-properties-common
+          - gnupg
+        state: present
+
+  roles:
+    - docker
+    - kubernetes
+    - helm

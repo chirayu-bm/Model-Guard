@@ -72,3 +72,12 @@ venv.bak/
 
 # MacOS
 .DS_Store
+
+# Generated reports
+reports/
+
+# Local build archives
+*.tar
+
+# Test databases
+test_*.db

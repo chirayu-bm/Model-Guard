@@ -21,18 +21,24 @@ Security Pipeline:
 
 import os
 import logging
+import logging.handlers
+import json
 import secrets
+import signal
+import sys
 import time
+import traceback
 import uuid
 import random
 
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, Response, g
 from flask_cors import CORS
+from prometheus_client import generate_latest, CONTENT_TYPE_LATEST, REGISTRY
 
 from config import (
     FLASK_HOST, FLASK_PORT, FLASK_DEBUG, SECRET_KEY,
     DATABASE_PATH, API_KEY_LENGTH, MAX_PROMPT_LENGTH,
-    REPORTS_DIR,
+    REPORTS_DIR, APP_VERSION, APP_ENV, LOG_LEVEL, LOG_FORMAT,
 )
 from setup_db import setup_database
 from modules.target_model import TargetModelConnector
@@ -45,15 +51,55 @@ from modules.risk_engine import RiskEngine
 from modules.reputation_engine import ReputationEngine
 from modules.mitigation import MitigationEngine
 from modules.explainability import generate_explanation, format_risk_table
+from modules.metrics import (
+    http_requests_total, http_request_duration_seconds,
+    health_status, security_actions_total,
+    injection_score_distribution, risk_score_distribution
+)
 from dashboard.routes import dashboard_bp
 
 # ---------------------------------------------------------------------------
-# Logging
+# Application start time (for uptime calculation)
 # ---------------------------------------------------------------------------
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-)
+APP_START_TIME = time.time()
+
+# ---------------------------------------------------------------------------
+# Structured JSON Log Formatter
+# ---------------------------------------------------------------------------
+class JSONFormatter(logging.Formatter):
+    """Structured JSON log formatter for production log aggregation."""
+    def format(self, record):
+        log_entry = {
+            "timestamp": self.formatTime(record, self.datefmt),
+            "level": record.levelname,
+            "logger": record.name,
+            "message": record.getMessage(),
+        }
+        if record.exc_info and record.exc_info[0] is not None:
+            log_entry["exception"] = self.formatException(record.exc_info)
+        return json.dumps(log_entry, ensure_ascii=False)
+
+# ---------------------------------------------------------------------------
+# Logging Configuration
+# ---------------------------------------------------------------------------
+def _configure_logging():
+    """Configure application logging based on environment."""
+    root_logger = logging.getLogger()
+    root_logger.setLevel(getattr(logging, LOG_LEVEL, logging.INFO))
+
+    # Remove any existing handlers (e.g. from basicConfig)
+    root_logger.handlers.clear()
+
+    handler = logging.StreamHandler(sys.stdout)
+    if LOG_FORMAT == "json":
+        handler.setFormatter(JSONFormatter())
+    else:
+        handler.setFormatter(logging.Formatter(
+            "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+        ))
+    root_logger.addHandler(handler)
+
+_configure_logging()
 logger = logging.getLogger("model_guard")
 
 # ---------------------------------------------------------------------------
@@ -65,22 +111,172 @@ CORS(app)
 app.register_blueprint(dashboard_bp)
 
 # ---------------------------------------------------------------------------
-# Initialize all modules
+# Prometheus Metrics Middleware
+# ---------------------------------------------------------------------------
+@app.before_request
+def before_request_metrics():
+    g.start_time = time.time()
+
+@app.after_request
+def after_request_metrics(response):
+    if hasattr(g, 'start_time'):
+        duration = time.time() - g.start_time
+        # Simplify endpoints to avoid cardinality explosion on variables
+        endpoint = request.endpoint if request.endpoint else 'unmatched'
+        http_request_duration_seconds.labels(method=request.method, endpoint=endpoint).observe(duration)
+        http_requests_total.labels(method=request.method, endpoint=endpoint, status=str(response.status_code)).inc()
+    return response
+
+@app.route("/metrics", methods=["GET"])
+def metrics():
+    """Prometheus metrics endpoint."""
+    return Response(generate_latest(REGISTRY), mimetype=CONTENT_TYPE_LATEST)
+
+
+# ---------------------------------------------------------------------------
+# Initialize all modules (with graceful degradation)
 # ---------------------------------------------------------------------------
 if not os.path.exists(DATABASE_PATH):
     setup_database()
 
 os.makedirs(REPORTS_DIR, exist_ok=True)
 
-db = ThreatDatabase()
-target_model = TargetModelConnector()
+# Module health tracking — each module can fail independently
+_module_health = {
+    "database": False,
+    "target_model": False,
+    "injection_detector": False,
+}
+
+try:
+    db = ThreatDatabase()
+    # Verify DB connectivity with a lightweight query
+    with db.get_connection() as conn:
+        conn.execute("SELECT 1")
+    _module_health["database"] = True
+    logger.info("Database initialized: %s", DATABASE_PATH)
+except Exception as e:
+    logger.error("Database initialization failed: %s", str(e))
+    db = None
+
+try:
+    target_model = TargetModelConnector()
+    _module_health["target_model"] = target_model.get_status().get("healthy", False)
+except Exception as e:
+    logger.error("Target model initialization failed: %s", str(e))
+    target_model = None
+    _module_health["target_model"] = False
+
+try:
+    injection_detector = InjectionDetector()
+    _module_health["injection_detector"] = True
+except Exception as e:
+    logger.error("Injection detector initialization failed: %s", str(e))
+    injection_detector = None
+    _module_health["injection_detector"] = False
+
+# These modules are lightweight and unlikely to fail, but wrap them anyway
 threat_level_engine = ThreatLevelEngine()
 behavioral_analyzer = BehavioralAnalyzer()
-injection_detector = InjectionDetector()
 campaign_detector = CampaignDetector()
 risk_engine = RiskEngine()
-reputation_engine = ReputationEngine(db)
+reputation_engine = ReputationEngine(db) if db else None
 mitigation_engine = MitigationEngine()
+
+# ---------------------------------------------------------------------------
+# Graceful Shutdown Handler
+# ---------------------------------------------------------------------------
+def _handle_shutdown(signum, frame):
+    """Handle shutdown signals gracefully."""
+    sig_name = signal.Signals(signum).name if hasattr(signal, 'Signals') else str(signum)
+    logger.info("Received %s — shutting down gracefully...", sig_name)
+    sys.exit(0)
+
+# Register signal handlers (best-effort on Windows)
+try:
+    signal.signal(signal.SIGTERM, _handle_shutdown)
+    signal.signal(signal.SIGINT, _handle_shutdown)
+except (OSError, ValueError):
+    # signal.signal may fail in non-main threads or on some Windows configs
+    pass
+
+
+# ============================================================================
+# Health & Readiness Endpoints
+# ============================================================================
+
+@app.route("/health", methods=["GET"])
+def health():
+    """
+    Liveness probe — returns 200 if the application process is alive.
+    Suitable for Kubernetes livenessProbe.
+    """
+    health_status.set(1.0)
+    return jsonify({
+        "status": "healthy",
+        "version": APP_VERSION,
+        "uptime_seconds": round(time.time() - APP_START_TIME, 1),
+    }), 200
+
+
+@app.route("/ready", methods=["GET"])
+def ready():
+    """
+    Readiness probe — returns 200 if all subsystems are operational.
+    Returns 503 if any critical subsystem is down.
+    Suitable for Kubernetes readinessProbe.
+    """
+    checks = {}
+
+    # Check database
+    try:
+        if db:
+            with db.get_connection() as conn:
+                conn.execute("SELECT 1")
+            checks["database"] = {"status": "up"}
+        else:
+            checks["database"] = {"status": "down", "reason": "not initialized"}
+    except Exception as e:
+        checks["database"] = {"status": "down", "reason": str(e)}
+
+    # Check target model
+    try:
+        if target_model:
+            status = target_model.get_status()
+            checks["target_model"] = {
+                "status": "up" if status.get("healthy") else "degraded",
+                "plugin_type": status.get("plugin_type", "unknown"),
+            }
+        else:
+            checks["target_model"] = {"status": "down", "reason": "not initialized"}
+    except Exception as e:
+        checks["target_model"] = {"status": "down", "reason": str(e)}
+
+    # Check injection detector
+    try:
+        if injection_detector:
+            det_status = injection_detector.get_status()
+            checks["injection_detector"] = {
+                "status": "up",
+                "mode": det_status.get("mode", "unknown"),
+            }
+        else:
+            checks["injection_detector"] = {"status": "down", "reason": "not initialized"}
+    except Exception as e:
+        checks["injection_detector"] = {"status": "down", "reason": str(e)}
+
+    all_up = all(c.get("status") in ("up", "degraded") for c in checks.values())
+
+    response = {
+        "status": "ready" if all_up else "not_ready",
+        "version": APP_VERSION,
+        "environment": APP_ENV,
+        "checks": checks,
+    }
+
+    health_status.set(1.0 if all_up else 0.0)
+
+    return jsonify(response), 200 if all_up else 503
 
 
 # ============================================================================
@@ -90,9 +286,13 @@ mitigation_engine = MitigationEngine()
 @app.route("/api/status", methods=["GET"])
 def api_status():
     """Health check — Ollama connectivity + system stats."""
-    target_status = target_model.get_status()
-    stats = db.get_stats_summary()
-    injection_status = injection_detector.get_status()
+    target_status = target_model.get_status() if target_model else {"healthy": False}
+    stats = db.get_stats_summary() if db else {"average_risk_score": 0, "total_requests": 0,
+                                                 "active_users": 0, "total_users": 0,
+                                                 "security_events": 0, "campaigns_detected": 0,
+                                                 "total_blocked": 0, "threat_level_distribution": {},
+                                                 "attack_categories": {}}
+    injection_status = injection_detector.get_status() if injection_detector else {"mode": "unavailable", "total_patterns": 0}
 
     system_threat = threat_level_engine.get_level(stats["average_risk_score"])
 
@@ -118,6 +318,9 @@ def api_status():
 @app.route("/api/register", methods=["POST"])
 def api_register():
     """Register a new user and return an API key."""
+    if not db:
+        return jsonify({"error": "Database is not available"}), 503
+
     data = request.get_json() or {}
     username = data.get("username", "")
 
@@ -153,6 +356,16 @@ def api_chat():
     """
     request_id = f"req_{uuid.uuid4().hex[:8]}"
     start_time = time.time()
+
+    # =====================================================================
+    # Pre-flight: ensure critical modules are available
+    # =====================================================================
+    if not db:
+        return jsonify({"error": "Service temporarily unavailable — database is not ready"}), 503
+    if not injection_detector:
+        return jsonify({"error": "Service temporarily unavailable — injection detector is not ready"}), 503
+    if not target_model:
+        return jsonify({"error": "Service temporarily unavailable — target model is not ready"}), 503
 
     # =====================================================================
     # Step 1: Authentication
@@ -212,7 +425,11 @@ def api_chat():
     # Step 4: Behavioral analysis
     # =====================================================================
     # We run injection first (lightweight), then feed result to behavioral
-    injection_result = injection_detector.detect(prompt)
+    try:
+        injection_result = injection_detector.detect(prompt)
+    except Exception as e:
+        logger.error("Injection detection failed for request %s: %s", request_id, str(e))
+        return jsonify({"error": "Security analysis failed — please retry"}), 500
 
     behavior_report = behavioral_analyzer.analyze(
         user_id=user_id,
@@ -235,7 +452,7 @@ def api_chat():
     # =====================================================================
     # Step 6: Risk scoring
     # =====================================================================
-    trust_score = reputation_engine.get_trust_score(user_id)
+    trust_score = reputation_engine.get_trust_score(user_id) if reputation_engine else 70.0
 
     risk_breakdown = risk_engine.compute(
         frequency_score=behavior_report.query_frequency_score,
@@ -253,18 +470,24 @@ def api_chat():
     # =====================================================================
     # Step 7: Reputation update
     # =====================================================================
-    if injection_result.is_injection:
-        reputation_engine.record_incident(user_id, "injection")
+    if reputation_engine:
+        if injection_result.is_injection:
+            reputation_engine.record_incident(user_id, "injection")
 
-    if campaign_result.campaign_detected:
-        reputation_engine.record_campaign(user_id, campaign_result.campaign_type)
-    elif not injection_result.is_injection:
-        reputation_engine.record_clean_interaction(user_id)
+        if campaign_result.campaign_detected:
+            reputation_engine.record_campaign(user_id, campaign_result.campaign_type)
+        elif not injection_result.is_injection:
+            reputation_engine.record_clean_interaction(user_id)
 
     # =====================================================================
     # Step 8: Mitigation
     # =====================================================================
     mitigation_result = mitigation_engine.apply(user_id, risk_score, threat_level)
+    
+    # Record Security Metrics
+    security_actions_total.labels(action=mitigation_result.action, threat_level=threat_level).inc()
+    injection_score_distribution.observe(injection_result.confidence)
+    risk_score_distribution.observe(risk_score)
 
     # =====================================================================
     # Step 9: Explainability
@@ -496,6 +719,9 @@ def api_chat():
 @app.route("/api/user/<user_id>/profile", methods=["GET"])
 def api_user_profile(user_id):
     """Get user profile and reputation."""
+    if not db:
+        return jsonify({"error": "Database is not available"}), 503
+
     user = db.get_user(user_id)
     if not user:
         return jsonify({"error": "User not found"}), 404
@@ -503,7 +729,7 @@ def api_user_profile(user_id):
     user["api_key"] = user["api_key"][:6] + "..." + user["api_key"][-4:]
     user_threat = threat_level_engine.get_level(user["current_risk"])
 
-    reputation_history = reputation_engine.get_reputation_history(user_id, limit=20)
+    reputation_history = reputation_engine.get_reputation_history(user_id, limit=20) if reputation_engine else []
     recent_events = db.get_user_events(user_id, limit=10)
 
     return jsonify({
@@ -523,8 +749,18 @@ def api_user_profile(user_id):
 def not_found(e):
     return jsonify({"error": "Not found"}), 404
 
+@app.errorhandler(405)
+def method_not_allowed(e):
+    return jsonify({"error": "Method not allowed"}), 405
+
 @app.errorhandler(500)
 def server_error(e):
+    return jsonify({"error": "Internal server error"}), 500
+
+@app.errorhandler(Exception)
+def handle_unexpected_error(e):
+    """Catch-all handler — log the full traceback but return clean JSON."""
+    logger.error("Unhandled exception: %s\n%s", str(e), traceback.format_exc())
     return jsonify({"error": "Internal server error"}), 500
 
 
@@ -537,25 +773,37 @@ if __name__ == "__main__":
     logger.info("  MODEL GUARD — AI Security Middleware")
     logger.info("  Dynamic Risk Assessment & Adaptive Threat Mitigation")
     logger.info("=" * 60)
+    logger.info("  Version:     %s", APP_VERSION)
+    logger.info("  Environment: %s", APP_ENV)
+    logger.info("  Log Level:   %s", LOG_LEVEL)
+    logger.info("  Log Format:  %s", LOG_FORMAT)
 
-    target_status = target_model.get_status()
-    plugin_type = target_status.get("plugin_type", "unknown")
-    if target_status["healthy"]:
-        logger.info("  Target Model: ✅ Connected (%s)", plugin_type)
-        logger.info("  Model API:  %s (available: %s)",
-                     target_status.get("base_url", "local"),
-                     "✅" if target_status["model_available"] else "❌ NOT FOUND")
+    if target_model:
+        target_status = target_model.get_status()
+        plugin_type = target_status.get("plugin_type", "unknown")
+        if target_status["healthy"]:
+            logger.info("  Target Model: [OK] Connected (%s)", plugin_type)
+            logger.info("  Model API:  %s (available: %s)",
+                         target_status.get("base_url", "local"),
+                         "YES" if target_status["model_available"] else "NOT FOUND")
+        else:
+            logger.warning("  Target Model: [FAIL] Not available (%s)", plugin_type)
+            logger.warning("  /api/chat will return errors until target model is running/loaded.")
     else:
-        logger.warning("  Target Model: ❌ Not available (%s)", plugin_type)
-        logger.warning("  /api/chat will return errors until target model is running/loaded.")
+        logger.warning("  Target Model: [FAIL] Failed to initialize")
 
-    det_status = injection_detector.get_status()
-    logger.info("  Injection Detector: %s (%d patterns)",
-                det_status["mode"], det_status["total_patterns"])
+    if injection_detector:
+        det_status = injection_detector.get_status()
+        logger.info("  Injection Detector: %s (%d patterns)",
+                    det_status["mode"], det_status["total_patterns"])
+    else:
+        logger.warning("  Injection Detector: [FAIL] Failed to initialize")
 
     logger.info("  Database: %s", DATABASE_PATH)
     logger.info("  API: http://%s:%d/api/", FLASK_HOST, FLASK_PORT)
     logger.info("  Dashboard: http://%s:%d/dashboard/", FLASK_HOST, FLASK_PORT)
+    logger.info("  Health: http://%s:%d/health", FLASK_HOST, FLASK_PORT)
+    logger.info("  Readiness: http://%s:%d/ready", FLASK_HOST, FLASK_PORT)
     logger.info("=" * 60)
 
     app.run(host=FLASK_HOST, port=FLASK_PORT, debug=FLASK_DEBUG)

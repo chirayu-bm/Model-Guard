@@ -1,0 +1,17 @@
+---
+# Software Versions
+docker_version: "5:26.1.4-1~ubuntu.22.04~jammy" # Specific version for idempotence and reproducibility
+docker_compose_version: "2.27.1-1~ubuntu.22.04~jammy"
+
+# Kubernetes/k3s settings
+k3s_version: "v1.30.2+k3s1"
+k3s_install_script_url: "https://get.k3s.io"
+
+# kubectl settings
+kubectl_version: "v1.30.2"
+
+# Helm settings
+helm_version: "v3.15.2"
+
+# Validation
+validate_k8s_ready_timeout: 120
